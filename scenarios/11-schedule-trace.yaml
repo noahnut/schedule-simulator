@@ -1,0 +1,66 @@
+# Scenario 11: Schedule Trace — Filter & Score
+#
+# Three nodes with different characteristics. Pods will be filtered and scored
+# so you can inspect the full scheduling decision.
+#
+# - node-tainted: has NoSchedule taint → filtered out for pods without toleration
+# - node-small:   only 1 CPU → filtered out for pods requesting 2 CPU
+# - node-large:   4 CPU, no taints → selected; should have highest score
+#
+# Expected: click any Running pod → Schedule Trace panel shows:
+#   - node-tainted: FAILED (TaintToleration)
+#   - node-small:   FAILED (NodeResourcesFit)
+#   - node-large:   PASSED + highest score → selected
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: node-tainted
+spec:
+  capacity:
+    cpu: "4"
+    memory: 8Gi
+  taints:
+    - key: dedicated
+      value: infra
+      effect: NoSchedule
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: node-small
+spec:
+  capacity:
+    cpu: 1000m
+    memory: 2Gi
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: node-large
+spec:
+  capacity:
+    cpu: "4"
+    memory: 16Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workload
+  namespace: default
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: workload
+  template:
+    metadata:
+      labels:
+        app: workload
+    spec:
+      containers:
+        - name: app
+          resources:
+            requests:
+              cpu: "2"
+              memory: 4Gi

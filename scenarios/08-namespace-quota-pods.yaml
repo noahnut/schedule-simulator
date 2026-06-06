@@ -1,0 +1,45 @@
+# Scenario 08: Namespace Pod Count Quota
+# Namespace "team-b" allows max 2 pods. Deployment wants 4 replicas → only 2 run.
+# Expected: 2 pods Running; the other 2 are blocked by quota (not created).
+# Check the Events tab in the sidebar — the quota errors are logged there.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-b
+spec:
+  quota:
+    maxCpu: 8000m
+    maxMemory: 16Gi
+    maxPods: 2
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: node-01
+spec:
+  capacity:
+    cpu: "8"
+    memory: 16Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: team-b
+spec:
+  replicas: 4
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      containers:
+        - name: worker
+          resources:
+            requests:
+              cpu: 500m
+              memory: 256Mi

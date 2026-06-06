@@ -1,0 +1,34 @@
+# Scenario 06: Pack a Node to Capacity
+# One 4-CPU node. Deployment requests 1 CPU per pod × 5 replicas.
+# Expected: 4 pods run (node is full), 5th pod shows Failed/Unschedulable.
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: node-01
+spec:
+  capacity:
+    cpu: 4000m
+    memory: 8Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: batch-job
+  namespace: default
+spec:
+  replicas: 5
+  selector:
+    matchLabels:
+      app: batch-job
+  template:
+    metadata:
+      labels:
+        app: batch-job
+    spec:
+      containers:
+        - name: worker
+          resources:
+            requests:
+              cpu: "1"
+              memory: 1Gi

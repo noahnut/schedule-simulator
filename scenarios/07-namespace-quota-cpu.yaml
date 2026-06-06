@@ -1,0 +1,45 @@
+# Scenario 07: Namespace CPU Quota Enforcement
+# Namespace "team-a" has a 2-CPU quota. Deployment requests 3 CPU total → quota exceeded.
+# Expected: only 2 pods run (within the 2-CPU quota); the 3rd is silently blocked.
+# Check the Events tab in the sidebar — the quota error is logged there.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-a
+spec:
+  quota:
+    maxCpu: 2000m   # 2 CPU limit for this namespace
+    maxMemory: 4Gi
+    maxPods: 10
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: node-01
+spec:
+  capacity:
+    cpu: "8"
+    memory: 16Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-server
+  namespace: team-a
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: api-server
+  template:
+    metadata:
+      labels:
+        app: api-server
+    spec:
+      containers:
+        - name: api
+          resources:
+            requests:
+              cpu: "1"      # 3 pods × 1 CPU = 3 CPU > 2 CPU quota
+              memory: 512Mi

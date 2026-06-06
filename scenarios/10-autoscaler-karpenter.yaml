@@ -1,0 +1,54 @@
+# Scenario 10: Karpenter Bin-Packing
+#
+# Step 1: Apply this file — creates two mixed-size deployments with no nodes.
+# Step 2: In the UI sidebar → Autoscaler tab:
+#   - Mode: Karpenter
+#   - Add instance types using the preset buttons: "small" (2CPU/4GiB), "large" (8CPU/16GiB)
+#   - Click Apply
+# Expected: Karpenter sums all pending pod requests (+ 10% headroom) and picks the
+#   smallest instance type that fits. One "large" node should appear and both
+#   deployments should schedule onto it.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: default
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+    spec:
+      containers:
+        - name: ui
+          resources:
+            requests:
+              cpu: "1"
+              memory: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: default
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      containers:
+        - name: api
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi

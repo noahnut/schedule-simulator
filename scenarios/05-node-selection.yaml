@@ -1,0 +1,66 @@
+# Scenario 05: Scheduler Prefers Least-Loaded Node
+# Two nodes: one already has a heavy deployment running; a new deployment
+# should prefer the emptier node (LeastAllocated scoring).
+# Expected: new pods land on node-light.
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: node-heavy
+spec:
+  capacity:
+    cpu: "4"
+    memory: 8Gi
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: node-light
+spec:
+  capacity:
+    cpu: "4"
+    memory: 8Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: existing-load
+  namespace: default
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: existing-load
+  template:
+    metadata:
+      labels:
+        app: existing-load
+    spec:
+      containers:
+        - name: app
+          resources:
+            requests:
+              cpu: "1"
+              memory: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: new-service
+  namespace: default
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: new-service
+  template:
+    metadata:
+      labels:
+        app: new-service
+    spec:
+      containers:
+        - name: app
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi

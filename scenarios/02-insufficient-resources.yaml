@@ -1,0 +1,35 @@
+# Scenario 02: Insufficient Resources
+# Node only has 1 CPU / 1 GiB RAM. Pods request 2 CPU each → no room after first pod.
+# Expected: first pod schedules (if requests fit), remaining pods show Failed/Unschedulable.
+# Click a failed pod to see the filter trace explaining which plugin rejected it.
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: small-node
+spec:
+  capacity:
+    cpu: 2000m   # 2 CPU total
+    memory: 2048  # 2 GiB
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hungry
+  namespace: default
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: hungry
+  template:
+    metadata:
+      labels:
+        app: hungry
+    spec:
+      containers:
+        - name: app
+          resources:
+            requests:
+              cpu: "1"      # 1000m per pod
+              memory: 1Gi

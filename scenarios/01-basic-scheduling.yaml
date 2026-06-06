@@ -1,0 +1,39 @@
+# Scenario 01: Basic Scheduling
+# A node with plenty of capacity + a small deployment.
+# Expected: all pods land on the node and show Running.
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: node-01
+  labels:
+    zone: us-east-1a
+spec:
+  capacity:
+    cpu: "4"      # 4000m
+    memory: 8Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: default
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+        - name: web
+          resources:
+            requests:
+              cpu: 500m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi

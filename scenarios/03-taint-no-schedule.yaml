@@ -1,0 +1,41 @@
+# Scenario 03: Taint — NoSchedule
+# Node has a NoSchedule taint. Deployment has no tolerations.
+# Expected: all pods fail to schedule (TaintToleration plugin rejects).
+# Click any failed pod → schedule trace shows TaintToleration filtered the node.
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: gpu-node
+  labels:
+    hardware: gpu
+spec:
+  capacity:
+    cpu: "8"
+    memory: 32Gi
+  taints:
+    - key: nvidia.com/gpu
+      value: "true"
+      effect: NoSchedule
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cpu-app
+  namespace: default
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: cpu-app
+  template:
+    metadata:
+      labels:
+        app: cpu-app
+    spec:
+      containers:
+        - name: app
+          resources:
+            requests:
+              cpu: 500m
+              memory: 256Mi

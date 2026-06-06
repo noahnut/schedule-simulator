@@ -1,0 +1,41 @@
+# Scenario 09: Cluster Autoscaler Scale-Up
+#
+# Step 1: Apply this file — creates a small node and a deployment that needs more capacity.
+# Step 2: In the UI sidebar → Autoscaler tab:
+#   - Mode: Cluster Autoscaler
+#   - Add a Node Group named "standard" with CPU=4000m, Memory=8192, Max=3
+#   - Enable "Remove empty nodes automatically" (scale-down)
+#   - Click Apply
+# Expected: within ~3 seconds the autoscaler provisions a new node and reschedules
+#   the Failed pods onto it. The original small node stays.
+---
+apiVersion: v1
+kind: Node
+metadata:
+  name: node-starter
+spec:
+  capacity:
+    cpu: 2000m
+    memory: 2048
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: load-spike
+  namespace: default
+spec:
+  replicas: 4
+  selector:
+    matchLabels:
+      app: load-spike
+  template:
+    metadata:
+      labels:
+        app: load-spike
+    spec:
+      containers:
+        - name: app
+          resources:
+            requests:
+              cpu: "1"     # 4 pods × 1 CPU = 4 CPU; only 2 CPU available initially
+              memory: 512Mi
