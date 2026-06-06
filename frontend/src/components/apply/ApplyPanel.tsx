@@ -2,24 +2,35 @@ import React, { useState } from "react";
 import { applyManifest } from "../../api";
 import { useCluster } from "../../context/ClusterContext";
 
-const PLACEHOLDER = `# Supported kinds: Node, Deployment
-# Separate multiple resources with ---
+const NODE_PLACEHOLDER = `# Import nodes — use spec.size for quick sizing,
+# or set spec.capacity explicitly. Use spec.count to bulk-create.
 
 apiVersion: v1
 kind: Node
 metadata:
-  name: node-1
+  name: worker
   labels:
     zone: us-east-1a
 spec:
-  capacity:
-    cpu: "4000m"   # or integer millicores: 4000
-    memory: "8Gi"  # or integer MiB: 8192
+  size: medium      # nano | small | medium | large | xlarge
+  count: 3          # creates worker-1, worker-2, worker-3
   taints:
     - key: gpu
       value: "true"
       effect: NoSchedule
 ---
+# Or use explicit capacity:
+apiVersion: v1
+kind: Node
+metadata:
+  name: big-node
+spec:
+  capacity:
+    cpu: "8"        # cores, or millicores: 8000m
+    memory: 32Gi    # or MiB: 32768`;
+
+const DEPLOYMENT_PLACEHOLDER = `# Import deployments
+
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -50,7 +61,9 @@ spec:
           value: "true"
           effect: NoSchedule`;
 
-export function ApplyPanel() {
+type SubTab = "nodes" | "deployments";
+
+function ApplySection({ placeholder }: { placeholder: string }) {
   const { refresh } = useCluster();
   const [yaml, setYaml] = useState("");
   const [result, setResult] = useState<string | null>(null);
@@ -76,13 +89,10 @@ export function ApplyPanel() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      <p style={hintStyle}>
-        Paste kubectl-style YAML. Separate multiple resources with <code style={codeStyle}>---</code>.
-      </p>
       <textarea
         value={yaml}
         onChange={(e) => setYaml(e.target.value)}
-        placeholder={PLACEHOLDER}
+        placeholder={placeholder}
         style={textareaStyle}
         spellCheck={false}
       />
@@ -99,24 +109,44 @@ export function ApplyPanel() {
   );
 }
 
-const hintStyle: React.CSSProperties = {
-  margin: "0 0 8px",
-  fontSize: 12,
-  color: "#64748b",
-  lineHeight: 1.5,
-};
+export function ApplyPanel() {
+  const [subTab, setSubTab] = useState<SubTab>("nodes");
 
-const codeStyle: React.CSSProperties = {
-  background: "#1e293b",
-  borderRadius: 3,
-  padding: "0 4px",
-  fontFamily: "monospace",
-  fontSize: 11,
-};
+  return (
+    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+      <div style={subTabBar}>
+        {(["nodes", "deployments"] as SubTab[]).map((t) => (
+          <button
+            key={t}
+            onClick={() => setSubTab(t)}
+            style={{ ...subTabBtn, ...(subTab === t ? activeSubTab : {}) }}
+          >
+            {t.charAt(0).toUpperCase() + t.slice(1)}
+          </button>
+        ))}
+      </div>
+      <div style={{ flex: 1 }}>
+        {subTab === "nodes" && <ApplySection placeholder={NODE_PLACEHOLDER} />}
+        {subTab === "deployments" && <ApplySection placeholder={DEPLOYMENT_PLACEHOLDER} />}
+      </div>
+    </div>
+  );
+}
 
+const subTabBar: React.CSSProperties = {
+  display: "flex", gap: 4, marginBottom: 10,
+};
+const subTabBtn: React.CSSProperties = {
+  background: "none", border: "1px solid #1e293b",
+  color: "#475569", fontSize: 12, cursor: "pointer",
+  padding: "4px 12px", borderRadius: 4,
+};
+const activeSubTab: React.CSSProperties = {
+  background: "#1e293b", color: "#f1f5f9", borderColor: "#334155",
+};
 const textareaStyle: React.CSSProperties = {
   flex: 1,
-  minHeight: 320,
+  minHeight: 280,
   width: "100%",
   background: "#020617",
   color: "#e2e8f0",
@@ -130,7 +160,6 @@ const textareaStyle: React.CSSProperties = {
   boxSizing: "border-box",
   outline: "none",
 };
-
 const btnStyle: React.CSSProperties = {
   marginTop: 10,
   padding: "8px 0",
@@ -143,14 +172,12 @@ const btnStyle: React.CSSProperties = {
   fontWeight: 600,
   cursor: "pointer",
 };
-
 const successStyle: React.CSSProperties = {
   marginTop: 8,
   fontSize: 12,
   color: "#4ade80",
   wordBreak: "break-word",
 };
-
 const errorStyle: React.CSSProperties = {
   marginTop: 8,
   fontSize: 12,

@@ -156,6 +156,22 @@ export function applyManifest(yaml: string): Promise<{ applied: number; results:
   });
 }
 
+export function syncNodePool(params: {
+  prefix: string;
+  size?: string;
+  cpu?: number;
+  memory?: number;
+  count: number;
+  labels?: Record<string, string>;
+  taints?: Taint[];
+}): Promise<{ prefix: string; count: number; added: number; removed: number }> {
+  return request("/nodes/pool", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+  });
+}
+
 export function setAutoscalerConfig(cfg: AutoscalerConfig) {
   return request("/autoscaler", {
     method: "POST",

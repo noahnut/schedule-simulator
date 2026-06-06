@@ -28,8 +28,19 @@ type applyMeta struct {
 
 // Node-specific spec
 type nodeSpecYAML struct {
+	Size     string           `yaml:"size"`
+	Count    int              `yaml:"count"`
 	Taints   []model.Taint    `yaml:"taints"`
 	Capacity nodeCapacityYAML `yaml:"capacity"`
+}
+
+// nodeSizePresets maps size names to (CPU millicores, Memory MiB).
+var nodeSizePresets = map[string]model.ResourceList{
+	"nano":   {CPU: 1000, Memory: 2048},
+	"small":  {CPU: 2000, Memory: 4096},
+	"medium": {CPU: 4000, Memory: 8192},
+	"large":  {CPU: 8000, Memory: 16384},
+	"xlarge": {CPU: 16000, Memory: 32768},
 }
 
 type nodeCapacityYAML struct {
@@ -123,23 +134,38 @@ func (h *Handler) handleApply(w http.ResponseWriter, r *http.Request) {
 			continue // skip empty documents (e.g., lone ---)
 		}
 
-		var obj interface{}
 		switch env.Kind {
 		case "Node":
-			obj, err = h.applyNode(&env)
+			nodes, applyErr := h.applyNode(&env)
+			if applyErr != nil {
+				writeError(w, http.StatusUnprocessableEntity,
+					fmt.Sprintf("Node %q: %v", env.Metadata.Name, applyErr))
+				return
+			}
+			for _, n := range nodes {
+				results = append(results, applyResult{Kind: "Node", Name: n.ID, Result: n})
+			}
 		case "Deployment":
-			obj, err = h.applyDeployment(&env)
+			dep, applyErr := h.applyDeployment(&env)
+			if applyErr != nil {
+				writeError(w, http.StatusUnprocessableEntity,
+					fmt.Sprintf("Deployment %q: %v", env.Metadata.Name, applyErr))
+				return
+			}
+			results = append(results, applyResult{Kind: "Deployment", Name: dep.Name, Result: dep})
 		case "Namespace":
-			obj, err = h.applyNamespace(&env)
+			ns, applyErr := h.applyNamespace(&env)
+			if applyErr != nil {
+				writeError(w, http.StatusUnprocessableEntity,
+					fmt.Sprintf("Namespace %q: %v", env.Metadata.Name, applyErr))
+				return
+			}
+			results = append(results, applyResult{Kind: "Namespace", Name: ns.Name, Result: ns})
 		default:
-			err = fmt.Errorf("unsupported kind %q (supported: Node, Deployment, Namespace)", env.Kind)
-		}
-		if err != nil {
 			writeError(w, http.StatusUnprocessableEntity,
-				fmt.Sprintf("%s %q: %v", env.Kind, env.Metadata.Name, err))
+				fmt.Sprintf("unsupported kind %q (supported: Node, Deployment, Namespace)", env.Kind))
 			return
 		}
-		results = append(results, applyResult{Kind: env.Kind, Name: env.Metadata.Name, Result: obj})
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
@@ -148,7 +174,7 @@ func (h *Handler) handleApply(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) applyNode(env *manifestEnvelope) (*model.Node, error) {
+func (h *Handler) applyNode(env *manifestEnvelope) ([]*model.Node, error) {
 	var spec nodeSpecYAML
 	if env.Spec.Kind != 0 {
 		if err := env.Spec.Decode(&spec); err != nil {
@@ -160,40 +186,76 @@ func (h *Handler) applyNode(env *manifestEnvelope) (*model.Node, error) {
 		return nil, fmt.Errorf("metadata.name is required")
 	}
 
-	cpu, err := parseCPUQuantity(spec.Capacity.CPU)
-	if err != nil {
-		return nil, fmt.Errorf("spec.capacity.cpu: %w", err)
+	// Resolve capacity from size preset, then allow explicit values to override.
+	var capacity model.ResourceList
+	if spec.Size != "" {
+		preset, ok := nodeSizePresets[spec.Size]
+		if !ok {
+			return nil, fmt.Errorf("spec.size %q is not valid (valid: nano, small, medium, large, xlarge)", spec.Size)
+		}
+		capacity = preset
 	}
-	mem, err := parseMemoryQuantity(spec.Capacity.Memory)
-	if err != nil {
-		return nil, fmt.Errorf("spec.capacity.memory: %w", err)
+	if spec.Capacity.CPU != nil {
+		cpu, err := parseCPUQuantity(spec.Capacity.CPU)
+		if err != nil {
+			return nil, fmt.Errorf("spec.capacity.cpu: %w", err)
+		}
+		if cpu > 0 {
+			capacity.CPU = cpu
+		}
 	}
-	if cpu <= 0 {
-		return nil, fmt.Errorf("spec.capacity.cpu must be > 0")
+	if spec.Capacity.Memory != nil {
+		mem, err := parseMemoryQuantity(spec.Capacity.Memory)
+		if err != nil {
+			return nil, fmt.Errorf("spec.capacity.memory: %w", err)
+		}
+		if mem > 0 {
+			capacity.Memory = mem
+		}
 	}
-	if mem <= 0 {
-		return nil, fmt.Errorf("spec.capacity.memory must be > 0")
+	if capacity.CPU <= 0 {
+		return nil, fmt.Errorf("spec.capacity.cpu must be > 0 (or set spec.size)")
+	}
+	if capacity.Memory <= 0 {
+		return nil, fmt.Errorf("spec.capacity.memory must be > 0 (or set spec.size)")
 	}
 
-	labels := model.Labels(env.Metadata.Labels)
-	if labels == nil {
-		labels = model.Labels{}
+	baseLabels := model.Labels(env.Metadata.Labels)
+	if baseLabels == nil {
+		baseLabels = model.Labels{}
 	}
 	taints := spec.Taints
 	if taints == nil {
 		taints = []model.Taint{}
 	}
 
-	n := &model.Node{
-		ID:       env.Metadata.Name,
-		Labels:   labels,
-		Taints:   taints,
-		Capacity: model.ResourceList{CPU: cpu, Memory: mem},
+	count := spec.Count
+	if count <= 0 {
+		count = 1
 	}
-	if err := h.store.AddNode(n); err != nil {
-		return nil, err
+
+	nodes := make([]*model.Node, 0, count)
+	for i := 0; i < count; i++ {
+		id := env.Metadata.Name
+		if count > 1 {
+			id = fmt.Sprintf("%s-%d", env.Metadata.Name, i+1)
+		}
+		labelsCopy := make(model.Labels, len(baseLabels))
+		for k, v := range baseLabels {
+			labelsCopy[k] = v
+		}
+		n := &model.Node{
+			ID:       id,
+			Labels:   labelsCopy,
+			Taints:   taints,
+			Capacity: capacity,
+		}
+		if err := h.store.AddNode(n); err != nil {
+			return nil, err
+		}
+		nodes = append(nodes, n)
 	}
-	return n, nil
+	return nodes, nil
 }
 
 func (h *Handler) applyDeployment(env *manifestEnvelope) (*model.Deployment, error) {

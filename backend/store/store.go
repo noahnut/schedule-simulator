@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math/rand"
 	"schedule-simulator/model"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -126,6 +128,71 @@ func (s *Store) UpdateNode(id string, cpu, memory int, labels model.Labels, tain
 	}
 	s.log(model.LevelInfo, fmt.Sprintf("node/%s updated", id), "", "node/"+id)
 	return nil
+}
+
+// SyncNodePool ensures exactly count nodes named prefix-1 … prefix-N exist with the given capacity.
+// Extra pool nodes (prefix-M where M > count) are removed; missing ones are created.
+// Non-pool nodes (those whose name doesn't match the prefix-N pattern) are never touched.
+func (s *Store) SyncNodePool(prefix string, capacity model.ResourceList, count int, labels model.Labels, taints []model.Taint) (added, removed int, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	// Remove pool nodes beyond the desired count.
+	for id, n := range s.nodes {
+		if !isPoolNode(id, prefix) {
+			continue
+		}
+		idx := poolNodeIndex(id, prefix)
+		if idx > count {
+			for _, pid := range n.PodIDs {
+				if p, ok := s.pods[pid]; ok {
+					p.Phase = model.PodFailed
+					p.NodeID = ""
+				}
+			}
+			delete(s.nodes, id)
+			s.log(model.LevelWarn, fmt.Sprintf("node/%s removed from pool, %d pods evicted", id, len(n.PodIDs)), "", "node/"+id)
+			removed++
+		}
+	}
+
+	// Add missing pool nodes 1..count.
+	for i := 1; i <= count; i++ {
+		id := fmt.Sprintf("%s-%d", prefix, i)
+		if _, exists := s.nodes[id]; exists {
+			continue
+		}
+		labelsCopy := make(model.Labels, len(labels)+1)
+		for k, v := range labels {
+			labelsCopy[k] = v
+		}
+		labelsCopy["kubernetes.io/hostname"] = id
+		n := &model.Node{
+			ID:        id,
+			Labels:    labelsCopy,
+			Taints:    taints,
+			Capacity:  capacity,
+			Condition: model.NodeReady,
+			PodIDs:    []string{},
+		}
+		s.nodes[id] = n
+		s.log(model.LevelInfo, fmt.Sprintf("node/%s added to pool (CPU:%dm Mem:%dMiB)", id, capacity.CPU, capacity.Memory), "", "node/"+id)
+		added++
+	}
+	return added, removed, nil
+}
+
+func isPoolNode(id, prefix string) bool {
+	if !strings.HasPrefix(id, prefix+"-") {
+		return false
+	}
+	_, err := strconv.Atoi(strings.TrimPrefix(id, prefix+"-"))
+	return err == nil
+}
+
+func poolNodeIndex(id, prefix string) int {
+	n, _ := strconv.Atoi(strings.TrimPrefix(id, prefix+"-"))
+	return n
 }
 
 func (s *Store) GetNode(id string) (*model.Node, bool) {

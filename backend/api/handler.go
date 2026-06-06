@@ -21,6 +21,7 @@ func NewHandler(st *store.Store, defaultSched *scheduler.Scheduler, schedMap map
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/state", h.withCORS(h.handleState))
 	mux.HandleFunc("/api/nodes", h.withCORS(h.handleNodes))
+	mux.HandleFunc("/api/nodes/pool", h.withCORS(h.handleNodePool))
 	mux.HandleFunc("/api/nodes/", h.withCORS(h.handleNode))
 	mux.HandleFunc("/api/pods", h.withCORS(h.handlePods))
 	mux.HandleFunc("/api/pods/", h.withCORS(h.handlePod))

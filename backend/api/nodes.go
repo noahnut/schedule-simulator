@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"schedule-simulator/model"
 )
@@ -40,6 +41,79 @@ func (h *Handler) handleNodes(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
+}
+
+func (h *Handler) handleNodePool(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var body struct {
+		Prefix string        `json:"prefix"`
+		Size   string        `json:"size"`
+		CPU    int           `json:"cpu"`
+		Memory int           `json:"memory"`
+		Count  int           `json:"count"`
+		Labels model.Labels  `json:"labels"`
+		Taints []model.Taint `json:"taints"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if body.Prefix == "" {
+		writeError(w, http.StatusBadRequest, "prefix is required")
+		return
+	}
+	if body.Count < 0 {
+		writeError(w, http.StatusBadRequest, "count must be >= 0")
+		return
+	}
+
+	// Resolve capacity: size preset first, explicit values override.
+	var capacity model.ResourceList
+	if body.Size != "" {
+		preset, ok := nodeSizePresets[body.Size]
+		if !ok {
+			writeError(w, http.StatusBadRequest,
+				fmt.Sprintf("size %q is not valid (valid: nano, small, medium, large, xlarge)", body.Size))
+			return
+		}
+		capacity = preset
+	}
+	if body.CPU > 0 {
+		capacity.CPU = body.CPU
+	}
+	if body.Memory > 0 {
+		capacity.Memory = body.Memory
+	}
+	if capacity.CPU <= 0 {
+		writeError(w, http.StatusBadRequest, "cpu must be > 0 (set size or cpu)")
+		return
+	}
+	if capacity.Memory <= 0 {
+		writeError(w, http.StatusBadRequest, "memory must be > 0 (set size or memory)")
+		return
+	}
+
+	if body.Labels == nil {
+		body.Labels = model.Labels{}
+	}
+	if body.Taints == nil {
+		body.Taints = []model.Taint{}
+	}
+
+	added, removed, err := h.store.SyncNodePool(body.Prefix, capacity, body.Count, body.Labels, body.Taints)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"prefix":  body.Prefix,
+		"count":   body.Count,
+		"added":   added,
+		"removed": removed,
+	})
 }
 
 func (h *Handler) handleNode(w http.ResponseWriter, r *http.Request) {

@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { NodeForm } from "../nodes/NodeForm";
+import { NodePoolPanel } from "../nodes/NodePoolPanel";
 import { PodForm } from "../pods/PodForm";
 import { DeploymentList } from "../deployments/DeploymentList";
 import { NamespacePanel } from "../namespaces/NamespacePanel";
@@ -38,7 +39,12 @@ export function Sidebar() {
         ))}
       </div>
       <div style={content}>
-        {tab === "cluster" && <NodeForm />}
+        {tab === "cluster" && (
+          <>
+            <NodeForm />
+            <NodePoolPanel />
+          </>
+        )}
         {tab === "pods" && <PodForm />}
         {tab === "deployments" && <DeploymentList />}
         {tab === "namespaces" && <NamespacePanel />}
